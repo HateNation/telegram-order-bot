@@ -3,6 +3,8 @@
 A Telegram bot for a small shop: menu, cart, checkout and an owner panel.
 Python 3.11+, aiogram 3, SQLite. This is a demo project, the shop is not real.
 
+Need a bot like this for your business? [Order it on Fiverr](https://www.fiverr.com/kostiantin_27/create-a-custom-telegram-bot-using-python-and-aiogram-2cd5).
+
 ## Features
 
 Customer: menu with categories, cart, checkout with name, phone and promo code, order history, status messages.
