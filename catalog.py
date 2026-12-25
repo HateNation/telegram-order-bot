@@ -27,3 +27,12 @@ PRODUCTS = {
 
 def money(cents: int) -> str:
     return f"${cents // 100}.{cents % 100:02d}"
+
+# Promo codes: code -> discount in percent
+PROMO_CODES = {"COFFEE10": 10, "WELCOME15": 15}
+
+
+def discount(total: int, code: str) -> int:
+    """Return the discount in cents, or 0 if the code is unknown."""
+    percent = PROMO_CODES.get(code.strip().upper(), 0)
+    return total * percent // 100

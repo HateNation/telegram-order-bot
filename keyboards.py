@@ -50,7 +50,14 @@ def confirm() -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     kb.button(text="✅ Place order", callback_data="confirm")
     kb.button(text="✖️ Cancel", callback_data="cancel")
-    return kb.adjust(2).as_markup()
+    kb.button(text="🎟 Promo code", callback_data="promo")
+    return kb.adjust(2, 1).as_markup()
+
+
+def promo() -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.button(text="⬅️ Back", callback_data="promo_back")
+    return kb.as_markup()
 
 
 def admin_order(order_id: int) -> InlineKeyboardMarkup:

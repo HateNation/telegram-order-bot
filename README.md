@@ -5,7 +5,7 @@ Python 3.11+, aiogram 3, SQLite. This is a demo project, the shop is not real.
 
 ## Features
 
-Customer: menu with categories, cart, checkout with name and phone, order history, status messages.
+Customer: menu with categories, cart, checkout with name, phone and promo code, order history, status messages.
 
 Owner: a message for every new order with Accept and Decline buttons, `/orders`, `/stats`.
 
@@ -40,6 +40,7 @@ Never publish the `.env` file: anyone with the token controls the bot.
 ## Change the menu
 
 Edit `catalog.py`. Prices are in cents: `420` means $4.20.
+Promo codes are in `PROMO_CODES` in the same file: code and discount in percent.
 
 ## Tests
 

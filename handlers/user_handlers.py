@@ -11,7 +11,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
 import keyboards as kb
-from catalog import CATEGORIES, PRODUCTS, money
+from catalog import CATEGORIES, PRODUCTS, PROMO_CODES, money
 from database import MAX_QUANTITY, Database
 from texts import STATUS, cart_text, order_text
 
@@ -23,6 +23,7 @@ class Checkout(StatesGroup):
     name = State()
     phone = State()
     confirm = State()
+    promo = State()
 
 
 @router.message(CommandStart())
@@ -159,6 +160,13 @@ async def get_name(message: Message, state: FSMContext):
     await message.answer(f"Thanks, {escape(name)}! Now send your phone number, for example +1 555 010 0199.")
 
 
+def summary_text(items: dict[str, int], data: dict) -> str:
+    return (
+        f"{cart_text(items, data.get('promo_code', ''))}\n\n"
+        f"Name: {escape(data['name'])}\nPhone: {escape(data['phone'])}\n\nIs everything correct?"
+    )
+
+
 @router.message(Checkout.phone)
 async def get_phone(message: Message, state: FSMContext, db: Database):
     phone = (message.text or "").strip()
@@ -173,11 +181,43 @@ async def get_phone(message: Message, state: FSMContext, db: Database):
         await message.answer(EMPTY)
         return
     await state.set_state(Checkout.confirm)
-    data = await state.get_data()
-    await message.answer(
-        f"{cart_text(items)}\n\nName: {escape(data['name'])}\nPhone: {escape(phone)}\n\nIs everything correct?",
-        reply_markup=kb.confirm(),
-    )
+    await message.answer(summary_text(items, await state.get_data()), reply_markup=kb.confirm())
+
+
+@router.callback_query(Checkout.confirm, F.data == "promo")
+async def ask_promo(call: CallbackQuery, state: FSMContext):
+    await state.set_state(Checkout.promo)
+    await call.message.edit_text("Send your promo code.", reply_markup=kb.promo())
+    await call.answer()
+
+
+@router.callback_query(Checkout.promo, F.data == "promo_back")
+async def promo_back(call: CallbackQuery, state: FSMContext, db: Database):
+    items = await db.get_cart(call.from_user.id)
+    if not items:
+        await state.clear()
+        await call.message.edit_text(EMPTY)
+    else:
+        await state.set_state(Checkout.confirm)
+        await call.message.edit_text(summary_text(items, await state.get_data()), reply_markup=kb.confirm())
+    await call.answer()
+
+
+@router.message(Checkout.promo)
+async def get_promo(message: Message, state: FSMContext, db: Database):
+    code = (message.text or "").strip().upper()
+    if code not in PROMO_CODES:
+        await message.answer("This promo code does not work. Check it and send it again, or go back.",
+                             reply_markup=kb.promo())
+        return
+    items = await db.get_cart(message.from_user.id)
+    if not items:
+        await state.clear()
+        await message.answer(EMPTY)
+        return
+    await state.update_data(promo_code=code)
+    await state.set_state(Checkout.confirm)
+    await message.answer(summary_text(items, await state.get_data()), reply_markup=kb.confirm())
 
 
 @router.callback_query(Checkout.confirm, F.data == "confirm")
@@ -185,7 +225,7 @@ async def place_order(call: CallbackQuery, state: FSMContext, db: Database, bot:
     data = await state.get_data()
     # Clear the state first, so a double tap cannot create two orders
     await state.clear()
-    order_id = await db.create_order(call.from_user.id, data["name"], data["phone"])
+    order_id = await db.create_order(call.from_user.id, data["name"], data["phone"], data.get("promo_code", ""))
     if order_id is None:
         await call.answer("Your cart is empty.")
         return
@@ -209,7 +249,7 @@ async def cancel(call: CallbackQuery, state: FSMContext):
     await call.answer()
 
 
-@router.callback_query(F.data == "confirm")
+@router.callback_query(F.data.in_({"confirm", "promo", "promo_back"}))
 async def expired(call: CallbackQuery):
     await call.answer("This checkout is finished. Please open the cart again.", show_alert=True)
 

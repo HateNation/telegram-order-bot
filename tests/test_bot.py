@@ -3,6 +3,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import aiosqlite
 import pytest
 from aiogram import Bot
 from aiogram.client.default import DefaultBotProperties
@@ -117,6 +118,59 @@ async def test_bad_input(app):
     await app.say("Anna")
     for bad in ("abc", "123", "+" + "1" * 16):
         assert "phone number" in (await app.say(bad))[0].text
+
+
+async def to_confirm(app):
+    for d in ("inc:latte", "inc:latte", "inc:brownie", "checkout"):
+        await app.tap(d)
+    await app.say("Anna")
+    await app.say("+1 555 010 0199")
+
+
+async def test_promo_code(app):
+    await to_confirm(app)
+    assert "promo code" in (await app.tap("promo"))[0].text
+    assert "does not work" in (await app.say("NOPE"))[0].text
+    text = (await app.say(" coffee10 "))[0].text
+    assert "COFFEE10: −$1.23" in text and "Total: $11.07" in text
+    admin = next(c for c in await app.tap("confirm") if isinstance(c, SendMessage))
+    assert "COFFEE10: −$1.23" in admin.text and "Total: $11.07" in admin.text
+    saved = await app.db.get_order(1)
+    assert (saved["total"], saved["discount"], saved["promo_code"]) == (1107, 123, "COFFEE10")
+
+
+async def test_promo_back_keeps_full_price(app):
+    await to_confirm(app)
+    await app.tap("promo")
+    assert "Total: $12.30" in (await app.tap("promo_back"))[0].text
+    await app.tap("confirm")
+    assert (await app.db.get_order(1))["total"] == 1230
+
+
+async def test_promo_code_is_not_kept_for_next_order(app):
+    await to_confirm(app)
+    await app.tap("promo")
+    await app.say("COFFEE10")
+    await app.tap("confirm")
+    await order(app)
+    assert (await app.db.get_order(2))["total"] == 1230
+
+
+async def test_old_database_is_upgraded(tmp_path):
+    path = str(tmp_path / "old.db")
+    async with aiosqlite.connect(path) as old:
+        await old.execute(
+            "CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, "
+            "name TEXT NOT NULL, phone TEXT NOT NULL, total INTEGER NOT NULL, "
+            "status TEXT NOT NULL DEFAULT 'new', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
+        await old.execute("INSERT INTO orders (user_id, name, phone, total) VALUES (100, 'A', '1', 500)")
+        await old.commit()
+    for _ in range(2):  # the second start must not try to add the columns again
+        db = Database(path)
+        await db.connect()
+        saved = await db.get_order(1)
+        await db.close()
+        assert (saved["total"], saved["discount"], saved["promo_code"]) == (500, 0, "")
 
 
 async def test_quantity_limits(app):

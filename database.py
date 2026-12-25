@@ -1,7 +1,7 @@
 """SQLite storage for carts and orders."""
 import aiosqlite
 
-from catalog import PRODUCTS
+from catalog import PRODUCTS, discount
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cart (
@@ -15,7 +15,9 @@ CREATE TABLE IF NOT EXISTS orders (
     user_id INTEGER NOT NULL,
     name TEXT NOT NULL,
     phone TEXT NOT NULL,
-    total INTEGER NOT NULL,
+    total INTEGER NOT NULL,  -- to pay, the discount is already subtracted
+    discount INTEGER NOT NULL DEFAULT 0,
+    promo_code TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'new',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -38,6 +40,12 @@ class Database:
         self.db = await aiosqlite.connect(self.path)
         self.db.row_factory = aiosqlite.Row
         await self.db.executescript(SCHEMA)
+        # Databases created before promo codes do not have these columns
+        columns = {r["name"] for r in await self.db.execute_fetchall("PRAGMA table_info(orders)")}
+        if "discount" not in columns:
+            await self.db.execute("ALTER TABLE orders ADD COLUMN discount INTEGER NOT NULL DEFAULT 0")
+        if "promo_code" not in columns:
+            await self.db.execute("ALTER TABLE orders ADD COLUMN promo_code TEXT NOT NULL DEFAULT ''")
         await self.db.commit()
 
     async def close(self) -> None:
@@ -71,15 +79,16 @@ class Database:
         await self.db.execute("DELETE FROM cart WHERE user_id = ?", (user_id,))
         await self.db.commit()
 
-    async def create_order(self, user_id: int, name: str, phone: str) -> int | None:
+    async def create_order(self, user_id: int, name: str, phone: str, promo_code: str = "") -> int | None:
         """Turn the cart into an order. Returns None if the cart is empty."""
         cart = await self.get_cart(user_id)
         if not cart:
             return None
         total = sum(PRODUCTS[p].price * q for p, q in cart.items())
+        saved = discount(total, promo_code)
         cursor = await self.db.execute(
-            "INSERT INTO orders (user_id, name, phone, total) VALUES (?, ?, ?, ?)",
-            (user_id, name, phone, total),
+            "INSERT INTO orders (user_id, name, phone, total, discount, promo_code) VALUES (?, ?, ?, ?, ?, ?)",
+            (user_id, name, phone, total - saved, saved, promo_code),
         )
         order_id = cursor.lastrowid
         await self.db.executemany(
